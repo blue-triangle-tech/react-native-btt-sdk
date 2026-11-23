@@ -86,7 +86,7 @@ class BttSdk: NSObject {
         // Process the dictionary as needed
         // For example, log its contents
         print("Received dictionary: \(dictionary)")
-        BttSdk.startRemoteConfig()
+        // BttSdk.observeRemoteConfig()
         let sessionID = BlueTriangle.sessionID
         resolve(String(sessionID))
     }
@@ -379,44 +379,68 @@ class BttSdk: NSObject {
 // Configuration the native SDK applies for the current session (remote config + per-session
 // sampling), delivered through `BlueTriangle.onConfigurationChanged`. All remote-config decisions
 // in the bridge read from here, so new fields only need an accessor in this section.
-//
-// NOTE: `BlueTriangle.onConfigurationChanged` / `SdkConfiguration` are not in the live
-// btt-swift-sdk (3.16.0) yet, so the code using them is commented out (marked `UNRELEASED`) to
-// keep this compiling. Uncomment it when testing with the local SDK and once it's released;
-// until then every value returns its default.
 extension BttSdk {
 
+    /*
     private static let remoteConfigLock = NSLock()
     /// Nil until the native SDK applies its first configuration.
-    // UNRELEASED: private static var remoteConfig: SdkConfiguration?
+    private static var remoteConfig: SdkConfiguration?
 
     /// Starts listening. Called on every app launch / new session, and at once with the latest one.
-    static func startRemoteConfig() {
-        // UNRELEASED:
-        // BlueTriangle.onConfigurationChanged = { config in
-        //     remoteConfigLock.lock()
-        //     remoteConfig = config
-        //     remoteConfigLock.unlock()
-        //     print("BttSdk remote config updated: \(config)")
-        // }
+    static func observeRemoteConfig() {
+        BlueTriangle.onConfigurationChanged = { config in
+            remoteConfigLock.lock()
+            remoteConfig = config
+            remoteConfigLock.unlock()
+            // The system log truncates messages over ~1 KB, so long JSON is logged in numbered parts.
+            let parts = chunks(json(config), maxLength: 800)
+            for (index, part) in parts.enumerated() {
+                NSLog("[BttSdk] React SDK remote config changed (%d/%d): %@", index + 1, parts.count, part)
+            }
+        }
     }
 
-    // UNRELEASED:
-    // private static func remoteValue<T>(_ keyPath: KeyPath<SdkConfiguration, T>, default defaultValue: T) -> T {
-    //     remoteConfigLock.lock(); defer { remoteConfigLock.unlock() }
-    //     return remoteConfig?[keyPath: keyPath] ?? defaultValue
-    // }
+    /// Every field of the configuration as pretty JSON (read by reflection, so new fields are included).
+    private static func json(_ config: SdkConfiguration) -> String {
+        var fields = [String: Any]()
+        for child in Mirror(reflecting: config).children {
+            if let name = child.label { fields[name] = child.value }
+        }
+        guard JSONSerialization.isValidJSONObject(fields),
+              let data = try? JSONSerialization.data(withJSONObject: fields, options: [.prettyPrinted, .sortedKeys])
+        else { return config.description }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Splits text on line breaks into parts of at most `maxLength` characters.
+    private static func chunks(_ text: String, maxLength: Int) -> [String] {
+        var parts = [String]()
+        var current = ""
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            if !current.isEmpty && current.count + line.count + 1 > maxLength {
+                parts.append(current)
+                current = ""
+            }
+            current += current.isEmpty ? String(line) : "\n" + line
+        }
+        if !current.isEmpty { parts.append(current) }
+        return parts
+    }
+
+    private static func remoteValue<T>(_ keyPath: KeyPath<SdkConfiguration, T>, default defaultValue: T) -> T {
+        remoteConfigLock.lock(); defer { remoteConfigLock.unlock() }
+        return remoteConfig?[keyPath: keyPath] ?? defaultValue
+    }
+    */
 
     // Values (defaults apply until the first configuration arrives)
 
     static var enableScreenTracking: Bool {
-        // UNRELEASED: remoteValue(\.enableScreenTracking, default: true)
-        true
+        true // remoteValue(\.enableScreenTracking, default: true)
     }
 
     static var shouldNetworkCapture: Bool {
-        // UNRELEASED: remoteValue(\.shouldNetworkCapture, default: true)
-        true
+        true // remoteValue(\.shouldNetworkCapture, default: true)
     }
 
     /// Per-session network capture decision made by the native SDK (sampling + remote config).

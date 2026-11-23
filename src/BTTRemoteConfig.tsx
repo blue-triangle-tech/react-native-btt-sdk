@@ -11,7 +11,7 @@ class BTTRemoteConfig {
    * re-computed from `networkSampleRate` here.
    */
   static shouldNetworkCapture(): boolean {
-    // Until a native module exposes it (Android pending), capture as before.
+    // Older native module without this method: capture as before.
     if (typeof BttSdk.getShouldNetworkCapture !== 'function') {
       return true;
     }
@@ -20,7 +20,7 @@ class BTTRemoteConfig {
 
   /** Whether automatic (navigation) screen tracking is enabled in this session. */
   static enableScreenTracking(): boolean {
-    // Until a native module exposes it (Android pending), track as before.
+    // Older native module without this method: track as before.
     if (typeof BttSdk.getEnableScreenTracking !== 'function') {
       return true;
     }

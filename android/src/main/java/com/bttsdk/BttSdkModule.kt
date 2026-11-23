@@ -18,6 +18,9 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import java.lang.Long.parseLong
+import java.lang.reflect.Modifier
+import org.json.JSONArray
+import org.json.JSONObject
 
 class BttSdkModule(reactContext: ReactApplicationContext) :
     ReactContextBaseJavaModule(reactContext) {
@@ -60,7 +63,7 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
         if (!sdkId.isNullOrEmpty() && !sdkVersion.isNullOrEmpty()) {
             Tracker.setSdkInfo(Tracker.SdkInfo(sdkVersion = sdkVersion, sdkId = sdkId))
         }
-        RemoteConfig.start()
+        RemoteConfig.observeRemoteConfig()
         Tracker.init(reactApplicationContext.applicationContext as Application, config)
         Log.d("BlueTriangle", "Logger" + config.logger)
         config.logger?.debug("configure")
@@ -372,46 +375,40 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
         Tracker.instance?.trackError(title, stackTrace?.takeIf { it.isNotBlank() })
     }
 
-    // region Remote config
-    //
-    // Configuration the native SDK applies for the current session (remote config + per-session
-    // sampling), delivered through IConfigListener.onConfigurationChanged. All remote-config
-    // decisions in the bridge read from here, so new fields only need an accessor in this section.
+    // region Remote config (applied by the native SDK for this session)
 
-    /** Per-session network capture decision made by the native SDK (sampling + remote config). */
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun getShouldNetworkCapture(): Boolean = RemoteConfig.shouldNetworkCapture
 
-    /** Automatic screen tracking enabled by the native SDK's applied configuration. */
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun getEnableScreenTracking(): Boolean = RemoteConfig.enableScreenTracking
 
     private object RemoteConfig : IConfigListener {
-
-        /** Null until the native SDK applies its first configuration. */
         @Volatile
         private var configuration: SdkConfiguration? = null
 
-        /** Starts listening. Must be called before `Tracker.init` so the first configuration is received. */
-        fun start() {
-            Tracker.setConfigurationListener(this)
-        }
+        // Must be called before Tracker.init so the first configuration is received.
+        fun observeRemoteConfig() = Tracker.setConfigurationListener(this)
 
         override fun onConfigurationChanged(config: SdkConfiguration) {
             configuration = config
-            Log.d("BttSdk", "remote config updated: $config")
+            Log.i("BttSdk", "React SDK remote config changed: ${toJson(config)}")
         }
 
-        // Values (defaults apply until the first configuration arrives)
+        private fun toJson(config: SdkConfiguration): String {
+            val json = JSONObject()
+            for (field in config.javaClass.declaredFields) {
+                if (Modifier.isStatic(field.modifiers)) continue
+                field.isAccessible = true
+                val value = field.get(config)
+                json.put(field.name, if (value is Collection<*>) JSONArray(value) else value ?: JSONObject.NULL)
+            }
+            return json.toString(2)
+        }
 
-        val enableScreenTracking: Boolean
-            get() = configuration?.enableScreenTracking ?: true
-
-        // UNRELEASED: SdkConfiguration.shouldNetworkCapture arrives in btt-android-sdk 2.20.1, so it's
-        // commented out to keep this compiling with the live 2.20.0. Uncomment when testing with the
-        // local SDK and once 2.20.1 is released.
-        val shouldNetworkCapture: Boolean
-            get() = /* UNRELEASED: configuration?.shouldNetworkCapture ?: */ true
+        // Defaults apply until the first configuration arrives.
+        val enableScreenTracking: Boolean get() = configuration?.enableScreenTracking ?: true
+        val shouldNetworkCapture: Boolean get() = true // configuration?.shouldNetworkCapture ?: true
     }
 
     // endregion
