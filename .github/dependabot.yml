@@ -1,0 +1,55 @@
+version: 2
+updates:
+  # npm dependencies of the SDK (root package.json / yarn.lock).
+  # Security updates only: version-update PRs are off (limit 0); security PRs have their own limit.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: chore
+      include: scope
+
+  # npm dependencies of the example app (example/package.json / example/yarn.lock). Security updates only.
+  - package-ecosystem: npm
+    directory: /example
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: chore
+      include: scope
+
+  # Gradle dependencies of the SDK's Android module and the example app. Security updates only.
+  # Our own native SDK is bumped by hand on release, so it is ignored.
+  - package-ecosystem: gradle
+    directories:
+      - /android
+      - /example/android
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    ignore:
+      - dependency-name: "com.github.blue-triangle-tech*"
+    commit-message:
+      prefix: chore
+      include: scope
+
+  # GitHub Actions used in workflows and the local composite action.
+  # Version updates on, grouped into one monthly PR, because actions pinned to commit SHAs
+  # don't get security alerts.
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/setup
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 1
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: chore
+      include: scope
