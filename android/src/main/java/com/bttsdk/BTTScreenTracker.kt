@@ -60,6 +60,20 @@ class BTTScreenTracker(private val pageName: String, private val automated: Bool
         ), automated)
     }
 
+    fun reportJSHang(duration: Long) {
+        if(isConsumed) {
+            logConsumedError()
+            return
+        }
+
+        // TODO: Remove the comment once native SDK release
+        // Tracker.instance?.screenTrackMonitor?.reportJSHang(Screen(
+        //     id,
+        //     pageName,
+        //     ScreenType.Custom(screenType)
+        // ), duration)
+    }
+
     private fun logConsumedError() {
         Tracker.instance?.configuration?.logger?.error("This object is supposed to be used only once for the lifecycle of a view")
     }

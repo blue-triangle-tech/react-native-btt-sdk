@@ -186,6 +186,14 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
         screenTrackerMap.remove(pageId)
     }
 
+    /** Records one JS thread hang, detected live by the JS watchdog, on an automatic screen. */
+    @ReactMethod
+    fun reportJSHang(page: String, pageId: String, durationMs: Double) {
+        // Only a screen that was started; never create a tracker for a hang.
+        val tracker: BTTScreenTracker = screenTrackerMap[pageId] ?: return
+        tracker.reportJSHang(durationMs.toLong())
+    }
+
     @ReactMethod
     fun viewingManualStart(page: String, pageId: String) {
         val tracker: BTTScreenTracker? = getScreenTracker(page, pageId, false)
@@ -383,6 +391,9 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun getEnableScreenTracking(): Boolean = RemoteConfig.enableScreenTracking
 
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun getEnableScreenResponsiveness(): Boolean = RemoteConfig.enableScreenResponsiveness
+
     private object RemoteConfig : IConfigListener {
         @Volatile
         private var configuration: SdkConfiguration? = null
@@ -408,6 +419,7 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
 
         // Defaults apply until the first configuration arrives.
         val enableScreenTracking: Boolean get() = configuration?.enableScreenTracking ?: true
+        val enableScreenResponsiveness: Boolean get() = configuration?.enableScreenResponsiveness ?: true
         val shouldNetworkCapture: Boolean get() = true // configuration?.shouldNetworkCapture ?: true
     }
 

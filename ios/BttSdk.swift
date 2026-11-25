@@ -86,6 +86,7 @@ class BttSdk: NSObject {
         // Process the dictionary as needed
         // For example, log its contents
         print("Received dictionary: \(dictionary)")
+        // TODO: Remove the comment once native SDK release
         // BttSdk.observeRemoteConfig()
         let sessionID = BlueTriangle.sessionID
         resolve(String(sessionID))
@@ -188,6 +189,15 @@ class BttSdk: NSObject {
         guard let screenTracker = screenTrackerDict[pageId] else { return }
         screenTracker.viewingEnd()
         screenTrackerDict.removeValue(forKey: pageId)
+    }
+
+    /// Records one JS thread hang, detected live by the JS watchdog, on an automatic screen.
+    @objc
+    func reportJSHang(_ page : String, pageId : String, durationMs : Double){
+        // Only a screen that was started; never create a tracker for a hang.
+        guard let screenTracker = screenTrackerDict[pageId] else { return }
+        // TODO: Remove the comment once native SDK release
+        // screenTracker.reportJSHang(durationMs: Int64(durationMs))
     }
 
     @objc
@@ -381,6 +391,7 @@ class BttSdk: NSObject {
 // in the bridge read from here, so new fields only need an accessor in this section.
 extension BttSdk {
 
+    // TODO: Remove the comment once native SDK release
     /*
     private static let remoteConfigLock = NSLock()
     /// Nil until the native SDK applies its first configuration.
@@ -436,11 +447,18 @@ extension BttSdk {
     // Values (defaults apply until the first configuration arrives)
 
     static var enableScreenTracking: Bool {
+        // TODO: Remove the comment once native SDK release
         true // remoteValue(\.enableScreenTracking, default: true)
     }
 
     static var shouldNetworkCapture: Bool {
+        // TODO: Remove the comment once native SDK release
         true // remoteValue(\.shouldNetworkCapture, default: true)
+    }
+
+    static var enableScreenResponsiveness: Bool {
+        // TODO: Remove the comment once native SDK release
+        true // remoteValue(\.enableScreenResponsiveness, default: true)
     }
 
     /// Per-session network capture decision made by the native SDK (sampling + remote config).
@@ -453,5 +471,11 @@ extension BttSdk {
     @objc
     func getEnableScreenTracking() -> NSNumber {
         NSNumber(value: BttSdk.enableScreenTracking)
+    }
+
+    /// Screen responsiveness (including JS thread hang reporting) enabled by the applied configuration.
+    @objc
+    func getEnableScreenResponsiveness() -> NSNumber {
+        NSNumber(value: BttSdk.enableScreenResponsiveness)
     }
 }

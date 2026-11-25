@@ -32,6 +32,9 @@ class BTTNavigationContainerTracker {
     if (currentName && currentKey) {
       BTTScreenTracker.viewingEnd(currentName, currentKey);
     }
+    // Forget the ended screen so it is started again when the app returns to the foreground.
+    trackerName = '';
+    trackerID = '';
   }
   
   static onContainerStateChange(navigationRef: NavigationRef) {
@@ -56,16 +59,9 @@ class BTTNavigationContainerTracker {
     const previousRouteName = trackerName;
     const previousRouteId = trackerID;
 
-    // First screen load
-    if (previousRouteId == null) {
-      BTTScreenTracker.viewStart(currentName, currentKey);
-      trackerName = currentName;
-      trackerID = currentKey;
-      return;
-    }
-
-    // Route change
+    // First screen load, return from background, or route change
     if (previousRouteId !== currentKey) {
+      // End screen A (and its hang tracker) before starting screen B.
       if (previousRouteName && previousRouteId) {
         BTTScreenTracker.viewingEnd(previousRouteName, previousRouteId);
       }

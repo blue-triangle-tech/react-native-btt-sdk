@@ -26,6 +26,15 @@ class BTTRemoteConfig {
     }
     return BttSdk.getEnableScreenTracking() === true;
   }
+
+  /** Whether screen responsiveness (including JS thread hang reporting) is enabled in this session. */
+  static enableScreenResponsiveness(): boolean {
+    // Older native module without this method: JS hangs could not be reported anyway.
+    if (typeof BttSdk.getEnableScreenResponsiveness !== 'function') {
+      return false;
+    }
+    return BttSdk.getEnableScreenResponsiveness() === true;
+  }
 }
 
 export default BTTRemoteConfig;
