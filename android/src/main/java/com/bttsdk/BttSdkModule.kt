@@ -33,13 +33,16 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
 
     @ReactMethod
     fun bttConfigure(dictionary: ReadableMap, promise: Promise) {
-        Log.d("bttConfigure", dictionary.toString())
-
         val sessionID = dictionary.getString("btt_session_id")
 
         val config = BlueTriangleConfiguration()
         config.siteId = dictionary.getString("btt_site_id")
         config.isDebug = dictionary.getBoolean("debug")
+        if (config.isDebug) {
+            // Native SDK and bridge logs go to logcat and to the JS console (see BTTReactLogger).
+            config.logger = BTTReactLogger(reactApplicationContext, config.debugLevel)
+        }
+        config.logger?.debug("bttConfigure: $dictionary")
         config.isTrackCrashesEnabled = dictionary.getString("crashLevel").let { !it.isNullOrEmpty() && it == "1" }
         config.isScreenTrackingEnabled = dictionary.getBoolean("screenTracking")
         config.isTrackAnrEnabled = dictionary.getBoolean("trackAnr")
@@ -63,12 +66,26 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
         if (!sdkId.isNullOrEmpty() && !sdkVersion.isNullOrEmpty()) {
             Tracker.setSdkInfo(Tracker.SdkInfo(sdkVersion = sdkVersion, sdkId = sdkId))
         }
-        RemoteConfig.observeRemoteConfig()
-        Tracker.init(reactApplicationContext.applicationContext as Application, config)
-        Log.d("BlueTriangle", "Logger" + config.logger)
-        config.logger?.debug("configure")
-        promise.resolve(config.sessionId)
+        RemoteConfig.observeRemoteConfig(config)
+        val tracker = Tracker.init(reactApplicationContext.applicationContext as Application, config)
+        // On a JS reload, Tracker.init returns the existing tracker and ignores `config`.
+        // Install the logger on the configuration the SDK actually uses, bound to this
+        // React context (the previous one no longer reaches JS).
+        val activeConfig = tracker?.configuration ?: config
+        if (config.isDebug && activeConfig.isDebug) {
+            activeConfig.logger = BTTReactLogger(reactApplicationContext, activeConfig.debugLevel)
+        }
+        RemoteConfig.useConfiguration(activeConfig)
+        activeConfig.logger?.debug("bttConfigure: done, session ID ${activeConfig.sessionId}")
+        promise.resolve(activeConfig.sessionId)
     }
+
+    // Required by NativeEventEmitter (native log events, see BTTReactLogger).
+    @ReactMethod
+    fun addListener(eventName: String) {}
+
+    @ReactMethod
+    fun removeListeners(count: Int) {}
 
     @ReactMethod
     fun getSessionId(promise: Promise) {
@@ -254,10 +271,10 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
         Tracker.instance?.configuration?.logger?.debug("Android :: networkTrackerID." + networkTrackerID.toString())
 
         val capturedRequest: CapturedRequest = networkTrackerMap?.get(networkTrackerID) ?: return
-        Log.d("capturedRequest", capturedRequest.toString())
         Tracker.instance?.configuration?.logger?.debug("Android :: capturedRequest." + capturedRequest.toString())
 
-        capturedRequest?.encodedBodySize = encodedBodySize?.toLong() ?: 0
+        // JS sends "" when the response size is unknown; treat it as 0 (as iOS does).
+        capturedRequest?.encodedBodySize = encodedBodySize?.toLongOrNull() ?: 0
         capturedRequest?.requestType = RequestType.fromFilePath(requestType)
         capturedRequest?.responseStatusCode = responseStatusCode
 
@@ -398,12 +415,25 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
         @Volatile
         private var configuration: SdkConfiguration? = null
 
+        @Volatile
+        private var bttConfiguration: BlueTriangleConfiguration? = null
+
         // Must be called before Tracker.init so the first configuration is received.
-        fun observeRemoteConfig() = Tracker.setConfigurationListener(this)
+        fun observeRemoteConfig(bttConfiguration: BlueTriangleConfiguration) {
+            this.bttConfiguration = bttConfiguration
+            Tracker.setConfigurationListener(this)
+        }
+
+        /** The configuration the running tracker uses (differs from the new one after a JS reload). */
+        fun useConfiguration(bttConfiguration: BlueTriangleConfiguration) {
+            this.bttConfiguration = bttConfiguration
+        }
 
         override fun onConfigurationChanged(config: SdkConfiguration) {
             configuration = config
-            Log.i("BttSdk", "React SDK remote config changed: ${toJson(config)}")
+            val message = "React SDK remote config changed: ${toJson(config)}"
+            // In debug, also forwarded to the JS console; otherwise logcat only.
+            bttConfiguration?.logger?.info(message) ?: Log.i("BttSdk", message)
         }
 
         private fun toJson(config: SdkConfiguration): String {

@@ -4,6 +4,7 @@ import BTTDM from './BTTDM';
 import BttSdk from './BttSdk';
 import Logger from './Logger';
 import BTTCrashTracker from './BTTCrashTracker';
+import BTTNativeLogger from './BTTNativeLogger';
 import packageJson from '../package.json';
 
 // Identifies React Native traffic in the native SDKs (User-Agent, payload sdkId / sdkVersion).
@@ -30,6 +31,12 @@ class BTTConfiguration {
       sdkVersion: packageJson.version,
     };
     setUpInterceptors();
+    if (bttOptions.debug) {
+      // Before bttConfigure, so native configuration logs are printed too.
+      BTTNativeLogger.start();
+    } else {
+      BTTNativeLogger.stop();
+    }
     const sessionId = await BttSdk.bttConfigure(dictionary);
     BTTDM.instance.bttOptions = bttOptions;
     BTTDM.instance.sessionID = sessionId;

@@ -1,6 +1,7 @@
 #import <React/RCTBridgeModule.h>
+#import <React/RCTEventEmitter.h>
 
-@interface RCT_EXTERN_MODULE(BttSdk, NSObject)
+@interface RCT_EXTERN_MODULE(BttSdk, RCTEventEmitter)
 
 RCT_EXTERN_METHOD(configure)
 RCT_EXTERN_METHOD(bttConfigure:(NSDictionary *)dictionary 

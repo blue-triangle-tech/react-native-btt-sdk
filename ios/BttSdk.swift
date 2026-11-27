@@ -1,17 +1,41 @@
 import BlueTriangle
 
 @objc(BttSdk)
-class BttSdk: NSObject {
-    
+class BttSdk: RCTEventEmitter {
+
     private var timer : BTTimer?
     private var timerDict = [String: BTTimer]()
     private var screenTrackerDict = [String: BTTScreenTracker]()
     private var networkTrackerDict = [String: NetworkCaptureTracker]()
 
+    // Native log events (see "Native log forwarding" below).
+    private let listenerLock = NSLock()
+    private var hasListeners = false
+
+    override init() {
+        super.init()
+        BttSdk.setActiveModule(self)
+    }
+
+    override func supportedEvents() -> [String]! {
+        [BttSdk.nativeLogEvent]
+    }
+
+    override func startObserving() {
+        listenerLock.lock(); hasListeners = true; listenerLock.unlock()
+    }
+
+    override func stopObserving() {
+        listenerLock.lock(); hasListeners = false; listenerLock.unlock()
+    }
+
     @objc(bttConfigure:withResolver:withRejecter:)
     func bttConfigure(_ dictionary: [String: Any], resolve:RCTPromiseResolveBlock,reject:RCTPromiseRejectBlock) {
-        
-        debugPrint(" configure Dictionary Print Here")
+
+        BttSdk.setDebugLogging(dictionary["debug"] as? Bool ?? false)
+        BttSdk.log("bttConfigure: \(dictionary)")
+        // Before BlueTriangle.configure, so native SDK configuration logs are forwarded too.
+        BttSdk.observeNativeSDKLogs(debug: dictionary["debug"] as? Bool ?? false)
         // Must be set before configure: used in the User-Agent, config URL and payloads.
         if let sdkId = dictionary["sdkId"] as? String, !sdkId.isEmpty {
             BlueTriangle.sdkId = sdkId
@@ -83,12 +107,10 @@ class BttSdk: NSObject {
                 config.enableLaunchTime = launchTime
             }
         }
-        // Process the dictionary as needed
-        // For example, log its contents
-        print("Received dictionary: \(dictionary)")
         // TODO: Remove the comment once native SDK release
         // BttSdk.observeRemoteConfig()
         let sessionID = BlueTriangle.sessionID
+        BttSdk.log("bttConfigure: done, session ID \(sessionID)")
         resolve(String(sessionID))
     }
     
@@ -101,7 +123,7 @@ class BttSdk: NSObject {
     @objc(bttStartTimer:withResolver:withRejecter:)
     func bttStartTimer(_ pageDict: [String: Any], resolve:RCTPromiseResolveBlock,reject:RCTPromiseRejectBlock) -> Void {
          
-        print("bttStartTimer Received dictionary: \(pageDict)")
+        BttSdk.log("bttStartTimer: \(pageDict)")
 
         guard let pageName = pageDict["btt_page_name"] as? String else {
             //reject
@@ -121,7 +143,7 @@ class BttSdk: NSObject {
     func bttStopTimer(_ dictionary: [String: Any]) {
         if let timerID = dictionary["btt_timer_id"] as? String{
             if let t = timerDict[timerID]{
-                print("Stop timer DONE")
+                BttSdk.log("bttStopTimer: \(dictionary)")
                 
                 if let orderTime = dictionary["orderTime"] as? String{
                     let cartValue =  dictionary["cartValue"] as? Double ?? 0.0
@@ -158,7 +180,7 @@ class BttSdk: NSObject {
     
     @objc
     func loadStarted(_ page : String, pageId : String){
-        print("loadStarted")
+        BttSdk.log("loadStarted: \(page) (\(pageId))")
         guard BttSdk.enableScreenTracking else { return }
         let screenTracker:BTTScreenTracker = self.getScreenTracker(page, pageId: pageId)
         screenTracker.loadStarted()
@@ -166,7 +188,7 @@ class BttSdk: NSObject {
     
     @objc
     func loadFinish(_ page : String, pageId : String){
-        print("loadFinish")
+        BttSdk.log("loadFinish: \(page) (\(pageId))")
         guard BttSdk.enableScreenTracking else { return }
         let screenTracker:BTTScreenTracker = self.getScreenTracker(page, pageId: pageId)
         screenTracker.loadEnded()
@@ -174,7 +196,7 @@ class BttSdk: NSObject {
     
     @objc
     func viewStart(_ page : String, pageId : String){
-        print("viewStart")
+        BttSdk.log("viewStart: \(page) (\(pageId))")
         guard BttSdk.enableScreenTracking else { return }
 
         let screenTracker:BTTScreenTracker = self.getScreenTracker(page, pageId: pageId)
@@ -183,7 +205,7 @@ class BttSdk: NSObject {
     
     @objc
     func viewingEnd(_ page : String, pageId : String){
-        print("viewingEnd")
+        BttSdk.log("viewingEnd: \(page) (\(pageId))")
         // Only end a screen that was started; never create a tracker just to end it
         // (its view was skipped while screen tracking was disabled).
         guard let screenTracker = screenTrackerDict[pageId] else { return }
@@ -202,7 +224,7 @@ class BttSdk: NSObject {
 
     @objc
     func viewingManualStart(_ page : String, pageId : String){
-        print("viewingManualStart")
+        BttSdk.log("viewingManualStart: \(page) (\(pageId))")
 
         let screenTracker:BTTScreenTracker = self.getScreenTracker(page, pageId: pageId, automated: false)
         screenTracker.loadStarted()
@@ -211,7 +233,7 @@ class BttSdk: NSObject {
     }
     @objc
     func viewingManualEnd(_ page : String, pageId : String){
-        print("viewingManualEnd")
+        BttSdk.log("viewingManualEnd: \(page) (\(pageId))")
 
         let screenTracker:BTTScreenTracker = self.getScreenTracker(page, pageId: pageId, automated: false)
         screenTracker.viewingEnd()
@@ -220,7 +242,7 @@ class BttSdk: NSObject {
     
     @objc(networkTrackerStart:withResolver:withRejecter:)
     func networkTrackerStart(_ dictionary: [String: Any], resolve:RCTPromiseResolveBlock,reject:RCTPromiseRejectBlock) -> Void {
-        print("networkTrackerStart: \(dictionary)")
+        BttSdk.log("networkTrackerStart: \(dictionary)")
         var requestUrl = ""
         var requestMethod = ""
         var bodyLength = ""
@@ -248,7 +270,7 @@ class BttSdk: NSObject {
     
     @objc
     func networkTrackerSubmit(_ dictionary: [String: Any]) {
-        print("networkTrackerSubmit dictionary: \(dictionary)")
+        BttSdk.log("networkTrackerSubmit: \(dictionary)")
         if let networkTrackerID = dictionary["networkTrackerID"] as? String{
             if let tracker = networkTrackerDict[networkTrackerID]{
                 
@@ -272,7 +294,7 @@ class BttSdk: NSObject {
                     requestType = rType
                 }
                 
-                print("networkTrackerSubmit:statusCode: \(statusCode) bodyLength:\(bodyLength) requestType:\(requestType)")
+                BttSdk.log("networkTrackerSubmit: statusCode \(statusCode) bodyLength \(bodyLength) requestType \(requestType)")
                 
                 if let errorMessage = dictionary["errorMessage"] as? String {
                     // Request failed without a response: captured with status 600 (networkSampleRate) and
@@ -371,7 +393,7 @@ class BttSdk: NSObject {
     /// Reports a JS error captured by BTTCrashTracker.
     /// - Parameters:
     ///   - title: "<Name>: <message>~~<culprit frame>", sent as the error message.
-    ///   - stackTrace: Structured JSON stack trace ({"meta":{"fVersion"},"threads":[...]}), sent as `NATIVEAPP.stackTrace`.
+    ///   - stackTrace: Structured JSON stack trace ({"meta":{"fVersion","symbolType"},"threads":[...]}), sent as `NATIVEAPP.stackTrace`.
     ///   - isFatal: `true` persists the error and reports it on next launch (like a native crash),
     ///     `false` uploads it immediately as a non-fatal error.
     @objc
@@ -403,11 +425,14 @@ extension BttSdk {
             remoteConfigLock.lock()
             remoteConfig = config
             remoteConfigLock.unlock()
+            let configJson = json(config)
             // The system log truncates messages over ~1 KB, so long JSON is logged in numbered parts.
-            let parts = chunks(json(config), maxLength: 800)
+            let parts = chunks(configJson, maxLength: 800)
             for (index, part) in parts.enumerated() {
                 NSLog("[BttSdk] React SDK remote config changed (%d/%d): %@", index + 1, parts.count, part)
             }
+            // The JS console has no such limit (debug only).
+            forwardToJS("React SDK remote config changed: \(configJson)", level: .info)
         }
     }
 
@@ -479,3 +504,95 @@ extension BttSdk {
         NSNumber(value: BttSdk.enableScreenResponsiveness)
     }
 }
+
+// MARK: - Native log forwarding
+//
+// When `debug` is on, bridge logs (and, once btt-swift-sdk releases `BlueTriangle.setLogListener`,
+// native SDK logs) are sent to JS as `BttSdkNativeLog` events and printed to the React Native
+// console by BTTNativeLogger, so customers can debug without Xcode.
+extension BttSdk {
+
+    /// Must match `NATIVE_LOG_EVENT` in src/BTTNativeLogger.tsx.
+    static let nativeLogEvent = "BttSdkNativeLog"
+
+    enum LogLevel: String {
+        case verbose, debug, info, warn, error
+    }
+
+    private static let logStateLock = NSLock()
+    private static var debugLogging = false
+    /// The live module instance (a new one is created on every JS reload).
+    private static weak var activeModule: BttSdk?
+
+    static func setDebugLogging(_ enabled: Bool) {
+        logStateLock.lock(); debugLogging = enabled; logStateLock.unlock()
+    }
+
+    fileprivate static func setActiveModule(_ module: BttSdk) {
+        logStateLock.lock(); activeModule = module; logStateLock.unlock()
+    }
+
+    /// Bridge log: written to the Xcode console and forwarded to JS. Only when `debug` is on.
+    static func log(_ message: @autoclosure () -> String, level: LogLevel = .debug) {
+        logStateLock.lock()
+        let enabled = debugLogging
+        logStateLock.unlock()
+        guard enabled else { return }
+        let text = message()
+        NSLog("[BttSdk] %@", text)
+        forwardToJS(text, level: level)
+    }
+
+    /// Sends a line to JS only, for lines already in the system log (native SDK, remote config).
+    static func forwardToJS(_ message: String, level: LogLevel) {
+        logStateLock.lock()
+        let enabled = debugLogging
+        let module = activeModule
+        logStateLock.unlock()
+        guard enabled, let module else { return }
+        module.sendLog(message, level: level)
+    }
+
+    private func sendLog(_ message: String, level: LogLevel) {
+        listenerLock.lock()
+        let listening = hasListeners
+        listenerLock.unlock()
+        // No JS listener yet: dropping avoids RCTEventEmitter's "no listeners" warning.
+        guard listening else { return }
+        sendEvent(withName: BttSdk.nativeLogEvent, body: [
+            "platform": "ios",
+            "level": level.rawValue,
+            "message": message,
+            "timestamp": Date().timeIntervalSince1970 * 1000,
+        ])
+    }
+
+    /// Forwards every native SDK log line (`BlueTriangle.setLogListener`) to JS when `debug` is on.
+    /// The SDK still writes each line to the system log itself. Called before `BlueTriangle.configure`
+    /// so configuration logs are included.
+    static func observeNativeSDKLogs(debug: Bool) {
+        // TODO: Remove the comment once native SDK release
+        /*
+        guard debug else {
+            BlueTriangle.setLogListener(nil)
+            return
+        }
+        BlueTriangle.setLogListener { level, message in
+            forwardToJS(message, level: LogLevel(level))
+        }
+        */
+    }
+}
+
+// TODO: Remove the comment once native SDK release
+/*
+private extension BttSdk.LogLevel {
+    init(_ level: BTTLogLevel) {
+        switch level {
+        case .debug: self = .debug
+        case .info, .default: self = .info
+        case .error: self = .error
+        }
+    }
+}
+*/
