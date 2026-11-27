@@ -3,7 +3,7 @@
  *
  * - title:      "<Name>: <message>~~<culprit frame>"
  *               (Android `Utils.exceptionToStacktrace`, iOS `bttReportMessage`)
- * - stackTrace: {"meta":{"fVersion"},"threads":[{id,name,crashed,caused,stack:[{i,fLine}]}]}
+ * - stackTrace: {"meta":{"fVersion","symbolType"},"threads":[{id,name,crashed,caused,stack:[{i,fLine}]}]}
  *               (Android `CrashTraceParser.exceptionToJson`, iOS `CrashStackTraceReport`)
  */
 
@@ -12,6 +12,9 @@ const LINE_SEPARATOR = '~~';
 
 /** Must match native `TRACE_FORMAT_VERSION` / `stackTraceFormatVersion`. */
 const TRACE_FORMAT_VERSION = '1.0.0';
+
+/** Tells the server to symbolicate with the JS source map. Native SDKs send their own type. */
+const SYMBOL_TYPE = 'react-native-js';
 
 /** Maximum depth of the `error.cause` chain, same as Android. */
 const MAX_CAUSE_DEPTH = 20;
@@ -36,7 +39,7 @@ export type StackThread = {
 };
 
 export type StackTraceReport = {
-  meta: { fVersion: string };
+  meta: { fVersion: string; symbolType: string };
   threads: StackThread[];
 };
 
@@ -52,7 +55,7 @@ class BTTStackTraceFormatter {
   static format(error: unknown): FormattedError {
     const threads = BTTStackTraceFormatter.buildThreads(error);
     const report: StackTraceReport = {
-      meta: { fVersion: TRACE_FORMAT_VERSION },
+      meta: { fVersion: TRACE_FORMAT_VERSION, symbolType: SYMBOL_TYPE },
       threads,
     };
 
