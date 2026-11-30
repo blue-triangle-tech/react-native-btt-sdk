@@ -1,3 +1,5 @@
+import Logger from './Logger';
+
 interface IPurchaseConfirmationBuilder {
   cartValue: number | undefined;
   orderTime: number | undefined;
@@ -40,7 +42,7 @@ class PurchaseConfirmation {
       ...this.propIfPresent('cartCount', this.cartCount),
       ...this.propIfPresent('cartCountCheckout', this.cartCountCheckout),
     };
-    console.log('Purchase values: ' + JSON.stringify(purchaseValues));
+    Logger.debug(`PurchaseConfirmation: ${JSON.stringify(purchaseValues)}`);
     return purchaseValues;
   }
 

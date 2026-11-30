@@ -41,13 +41,13 @@ class BTTCrashTracker {
   private static report(error: unknown, isFatal: boolean) {
     try {
       const { title, stackTrace } = BTTStackTraceFormatter.format(error);
-      Logger.instance.log(
-        `BTTCrashTracker: ${isFatal ? 'Fatal' : 'Non-fatal'} JS error: ${title}`
+      Logger.info(
+        `BTTCrashTracker: reporting ${isFatal ? 'fatal' : 'non-fatal'} JS error: ${title}`
       );
       BttSdk.trackJsError(title, stackTrace, isFatal);
     } catch (e) {
       // Crash reporting must never break the app's own error handling.
-      Logger.instance.log(`BTTCrashTracker: Failed to report JS error: ${e}`);
+      Logger.error(`BTTCrashTracker: failed to report JS error: ${e}`);
     }
   }
 }

@@ -1,6 +1,7 @@
 import BTTHTTPTracker from './BTTHTTPTracker';
 import XHRInterceptor from './XHRInterceptor';
 import BTTRemoteConfig from '../BTTRemoteConfig';
+import Logger from '../Logger';
 
 type RequestState = {
   method: string;
@@ -31,7 +32,7 @@ const setUpXMLHTTPRequestInterceptor = () => {
       state.tracker = new BTTHTTPTracker(state.method, state.url, bodyLength);
       state.tracker.start();
     } catch (e) {
-      console.error(e);
+      Logger.error(`interceptors: unable to track ${state.method} ${state.url}: ${e}`);
     }
   });
 

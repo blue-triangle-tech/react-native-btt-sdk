@@ -1,6 +1,7 @@
 import { AppState } from 'react-native';
 import BTTScreenTracker from './BTTScreenTracker';
 import BTTRemoteConfig from './BTTRemoteConfig';
+import Logger from './Logger';
 
 let trackerName = '';
 let trackerID = '';
@@ -74,15 +75,13 @@ class BTTNavigationContainerTracker {
   }
 
   private static attachBackgroundListener(navigationRef: NavigationRef) {
-    console.log("Attached Background Listener..")
+    Logger.debug('BTTNavigationContainerTracker: listening for app state changes');
     AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        console.log("App moved to foreground")
-        // do this
+        Logger.debug('BTTNavigationContainerTracker: app in foreground, restarting current screen');
         BTTNavigationContainerTracker.onContainerStateChange(navigationRef);
       } else if (state === 'background') {
-        console.log("App moved to background")
-        // do that
+        Logger.debug('BTTNavigationContainerTracker: app in background, ending current screen');
         BTTNavigationContainerTracker.applicationDidEnterBackground(navigationRef);
       }
     });

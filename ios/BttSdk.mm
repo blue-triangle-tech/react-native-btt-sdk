@@ -3,7 +3,6 @@
 
 @interface RCT_EXTERN_MODULE(BttSdk, RCTEventEmitter)
 
-RCT_EXTERN_METHOD(configure)
 RCT_EXTERN_METHOD(bttConfigure:(NSDictionary *)dictionary 
                   withResolver:(RCTPromiseResolveBlock)resolve
                   withRejecter:(RCTPromiseRejectBlock)reject)
@@ -56,6 +55,10 @@ RCT_EXTERN_METHOD(setCustomCategory5:(NSString *)value)
 RCT_EXTERN_METHOD(trackJsError:(NSString *)title
                   stackTrace:(NSString *)stackTrace
                   isFatal:(BOOL)isFatal)
+
+// JS SDK log lines, printed through the native logger
+RCT_EXTERN_METHOD(bttLog:(NSString *)level
+                  message:(NSString *)message)
 
 + (BOOL)requiresMainQueueSetup
 {

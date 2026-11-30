@@ -97,6 +97,11 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
     private var networkTrackerMap: MutableMap<String, CapturedRequest> = mutableMapOf()
     private var screenTrackerMap: MutableMap<String, BTTScreenTracker> = mutableMapOf()
 
+    /** Bridge log, printed with the native SDK logs (see BTTReactLogger). Only when `debug` is on. */
+    private fun log(message: String) {
+        Tracker.instance?.configuration?.logger?.debug(message)
+    }
+
     fun generateRandomString(length: Int): String {
         val allowedChars = ('A'..'Z') + ('a'..'z') + ('0'..'9')
         return (1..length)
@@ -108,7 +113,7 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
     fun bttStartTimer(dictionary: ReadableMap, promise: Promise) {
         val bttPageName = dictionary.getString("btt_page_name")
 
-        Tracker.instance?.configuration?.logger?.debug("bttStartTimer.")
+        log("bttStartTimer: ${dictionary.toHashMap()}")
         val timer = Timer(bttPageName, "")
         timer.start()
         val timerID: String = generateRandomString(10)
@@ -126,12 +131,11 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
 
     @ReactMethod
     fun bttStopTimer(dictionary: ReadableMap) {
-        Tracker.instance?.configuration?.logger?.debug("bttStopTimer. ${dictionary.toHashMap()}")
+        log("bttStopTimer: ${dictionary.toHashMap()}")
 
         val timerID = dictionary.getString("btt_timer_id")
 
         val timer: Timer? = timerMap[timerID]
-        Tracker.instance?.configuration?.logger?.debug("bttStopTimer.$timer")
 
         timer?.apply {
             dictionary.runIfHasValue("cartValue", dictionary::getDouble, this::setCartValue)
@@ -172,8 +176,7 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
         if (!RemoteConfig.enableScreenTracking) return
         val tracker: BTTScreenTracker? = getScreenTracker(page, pageId, true)
         tracker?.onLoadStarted()
-        Tracker.instance?.configuration?.logger?.debug("Android :: loadStarted.")
-        Tracker.instance?.configuration?.logger?.debug("Android :: loadStarted." + tracker)
+        log("loadStarted: $page ($pageId)")
     }
 
     @ReactMethod
@@ -181,8 +184,7 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
         if (!RemoteConfig.enableScreenTracking) return
         val tracker: BTTScreenTracker? = getScreenTracker(page, pageId, true)
         tracker?.onLoadEnded()
-        Tracker.instance?.configuration?.logger?.debug("Android :: loadFinish.")
-        Tracker.instance?.configuration?.logger?.debug("Android :: loadFinish." + tracker)
+        log("loadFinish: $page ($pageId)")
     }
 
     @ReactMethod
@@ -190,7 +192,7 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
         if (!RemoteConfig.enableScreenTracking) return
         val tracker: BTTScreenTracker? = getScreenTracker(page, pageId, true)
         tracker?.onViewStarted()
-        Tracker.instance?.configuration?.logger?.debug("Android :: viewStart." + tracker)
+        log("viewStart: $page ($pageId)")
     }
 
     @ReactMethod
@@ -199,7 +201,7 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
         // (its view was skipped while screen tracking was disabled).
         val tracker: BTTScreenTracker = screenTrackerMap[pageId] ?: return
         tracker.onViewEnded()
-        Tracker.instance?.configuration?.logger?.debug("Android :: viewingEnd." + tracker)
+        log("viewingEnd: $page ($pageId)")
         screenTrackerMap.remove(pageId)
     }
 
@@ -217,19 +219,21 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
         tracker?.onLoadStarted()
         tracker?.onLoadEnded()
         tracker?.onViewStarted()
-        Tracker.instance?.configuration?.logger?.debug("Android :: viewingManualStart." + tracker)
+        log("viewingManualStart: $page ($pageId)")
     }
 
      @ReactMethod
     fun viewingManualEnd(page: String, pageId: String) {
         val tracker: BTTScreenTracker? = getScreenTracker(page, pageId, false)
         tracker?.onViewEnded()
-        Tracker.instance?.configuration?.logger?.debug("Android :: viewingManualEnd." + tracker)
+        log("viewingManualEnd: $page ($pageId)")
         screenTrackerMap.remove(pageId)
     }
 
     @ReactMethod
     fun networkTrackerStart(dictionary: ReadableMap, promise: Promise) {
+
+        log("networkTrackerStart: ${dictionary.toHashMap()}")
 
         val networkUrl = dictionary.getString("networkUrl")
         val requestMethod = dictionary.getString("requestMethod")
@@ -258,7 +262,7 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
 
     @ReactMethod
     fun networkTrackerSubmit(dictionary: ReadableMap) {
-        Tracker.instance?.configuration?.logger?.debug("Android :: networkTrackerSubmit.")
+        log("networkTrackerSubmit: ${dictionary.toHashMap()}")
 
         val networkTrackerID = dictionary.getString("networkTrackerID")
         val encodedBodySize = dictionary.getString("encodedBodySize")
@@ -268,10 +272,7 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
             responseStatusCode = 600
         }
 
-        Tracker.instance?.configuration?.logger?.debug("Android :: networkTrackerID." + networkTrackerID.toString())
-
         val capturedRequest: CapturedRequest = networkTrackerMap?.get(networkTrackerID) ?: return
-        Tracker.instance?.configuration?.logger?.debug("Android :: capturedRequest." + capturedRequest.toString())
 
         // JS sends "" when the response size is unknown; treat it as 0 (as iOS does).
         capturedRequest?.encodedBodySize = encodedBodySize?.toLongOrNull() ?: 0
@@ -279,11 +280,10 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
         capturedRequest?.responseStatusCode = responseStatusCode
 
         capturedRequest?.stop()
-        Tracker.instance?.configuration?.logger?.debug("Android :: capturedRequest.stop.")
 
         // submit the captured request to the tracker instance
         Tracker.instance?.submitCapturedRequest(capturedRequest)
-        Tracker.instance?.configuration?.logger?.debug("Android :: submitCapturedRequest.")
+        log("networkTrackerSubmit: statusCode $responseStatusCode, bodyLength ${capturedRequest.encodedBodySize}, requestType ${capturedRequest.requestType}")
         networkTrackerMap.remove(networkTrackerID)
 
         // Network error: no response (600) or HTTP error status, same rule as the native OkHttp tracking.
@@ -396,8 +396,27 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
 
     @ReactMethod
     fun trackJsError(title: String, stackTrace: String?, isFatal: Boolean) {
-        Tracker.instance?.configuration?.logger?.error("JS_ERROR (fatal: $isFatal) : $title")
+        Tracker.instance?.configuration?.logger?.error("trackJsError: fatal $isFatal, $title")
         Tracker.instance?.trackError(title, stackTrace?.takeIf { it.isNotBlank() })
+    }
+
+    /**
+     * Log line from the JS SDK (src/Logger.tsx). Written to logcat and forwarded back to the
+     * React Native console by [BTTReactLogger], like every other native log. The logger only
+     * exists when `debug` is on (and the app is debuggable), so nothing is logged otherwise.
+     *
+     * @param level "debug", "info", "warn" or "error".
+     */
+    @ReactMethod
+    fun bttLog(level: String, message: String) {
+        val logger = Tracker.instance?.configuration?.logger ?: return
+        val priority = when (level) {
+            "error" -> Log.ERROR
+            "warn" -> Log.WARN
+            "info" -> Log.INFO
+            else -> Log.DEBUG
+        }
+        logger.log(priority, "[JS] $message")
     }
 
     // region Remote config (applied by the native SDK for this session)
@@ -433,7 +452,7 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
             configuration = config
             val message = "React SDK remote config changed: ${toJson(config)}"
             // In debug, also forwarded to the JS console; otherwise logcat only.
-            bttConfiguration?.logger?.info(message) ?: Log.i("BttSdk", message)
+            bttConfiguration?.logger?.info(message) ?: Log.i("BlueTriangle", message)
         }
 
         private fun toJson(config: SdkConfiguration): String {

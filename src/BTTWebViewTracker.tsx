@@ -19,8 +19,9 @@ class BTTWebViewTracker {
       this.localStorageItem('BTT_SDK_VER', sdkVersion, expires) +
       this.localStorageItem('BTT_WCD_Collect', networkCaptureEnabled, expires);
 
-    Logger.instance.log(
-      `Generated inject script For WebView Tracking: ${injectScript}`
+    Logger.debug(
+      `BTTWebViewTracker: session injected, sessionId ${sessionId}, sdkVersion ${sdkVersion}, ` +
+        `networkCapture ${networkCaptureEnabled}`
     );
 
     return injectScript;

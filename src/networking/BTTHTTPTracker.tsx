@@ -1,4 +1,5 @@
 import BttSdk from '../BttSdk';
+import Logger from '../Logger';
 
 /** Status code the native SDKs use for a request that got no response. */
 const NO_RESPONSE_STATUS_CODE = 600;
@@ -23,7 +24,9 @@ class BTTHTTPTracker {
     })
       .then((result: { networkTrackerID?: string }) => result?.networkTrackerID)
       .catch((error: unknown) => {
-        console.error(error);
+        Logger.error(
+          `BTTHTTPTracker: networkTrackerStart failed for ${this.method} ${this.url}: ${error}`
+        );
         return undefined;
       });
     return this.networkTrackerID;

@@ -59,13 +59,15 @@ class BTTJSHangTracker {
   }
 
   private report(durationMs: number) {
-    Logger.instance.log(`JS thread hang of ${durationMs} ms on ${this.pageName}`);
+    Logger.warn(
+      `BTTJSHangTracker: JS thread blocked for ${durationMs} ms on "${this.pageName}" (${this.pageId})`
+    );
     // Older native module without this method: nothing to report to.
     if (typeof BttSdk.reportJSHang !== 'function') return;
     try {
       BttSdk.reportJSHang(this.pageName, this.pageId, durationMs);
     } catch (e) {
-      Logger.instance.log(`reportJSHang failed: ${e}`);
+      Logger.error(`BTTJSHangTracker: reportJSHang failed: ${e}`);
     }
   }
 }

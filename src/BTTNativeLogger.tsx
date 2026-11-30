@@ -7,6 +7,9 @@ import {
 /** Must match BTTReactLogger.EVENT (Android) and BttSdk.nativeLogEvent (iOS). */
 const NATIVE_LOG_EVENT = 'BttSdkNativeLog';
 
+/** Native `bttLog` prefixes JS SDK lines with this (see src/Logger.tsx). */
+const JS_LOG_PREFIX = '[JS] ';
+
 export type BTTNativeLogLevel = 'verbose' | 'debug' | 'info' | 'warn' | 'error';
 
 export interface BTTNativeLog {
@@ -21,8 +24,8 @@ export interface BTTNativeLog {
  * Prints logs from the native SDKs and the native bridge to the React Native / Metro console,
  * so customers can debug without running the app from Xcode or Android Studio.
  *
- * The native side only sends logs when `BTTOptions.debug` is true (and, on Android, only in
- * debuggable builds).
+ * Only observes when `BTTOptions.debug` is on. Otherwise it is stopped and the native side,
+ * having no listener, sends nothing.
  */
 class BTTNativeLogger {
   private static subscription?: EmitterSubscription;
@@ -38,7 +41,7 @@ class BTTNativeLogger {
         BTTNativeLogger.print(log as BTTNativeLog)
       );
     } catch (e) {
-      console.log(`[BTT] Unable to listen for native logs: ${e}`);
+      console.log(`BlueTriangle JS : unable to listen for native logs: ${e}`);
     }
   }
 
@@ -47,9 +50,12 @@ class BTTNativeLogger {
     this.subscription = undefined;
   }
 
+  /** "BlueTriangle JS : ..." for JS SDK lines, "BlueTriangle iOS / Android : ..." for native ones. */
   private static print(log: BTTNativeLog) {
-    const platform = log.platform === 'ios' ? 'iOS' : 'Android';
-    const line = `[BTT ${platform}][${log.level.toUpperCase()}] ${log.message}`;
+    const isJS = log.message.startsWith(JS_LOG_PREFIX);
+    const source = isJS ? 'JS' : log.platform === 'ios' ? 'iOS' : 'Android';
+    const message = isJS ? log.message.slice(JS_LOG_PREFIX.length) : log.message;
+    const line = `BlueTriangle ${source} : ${message}`;
     // console.error would open LogBox in the host app on every SDK error line.
     if (log.level === 'warn' || log.level === 'error') {
       console.warn(line);

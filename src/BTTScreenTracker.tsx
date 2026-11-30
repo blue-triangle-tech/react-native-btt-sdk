@@ -17,14 +17,16 @@ class BTTScreenTracker {
   }
 
   startTracking() {
-    Logger.instance.log(`Started tracking ${this.pageName}`);
+    Logger.debug(
+      `BTTScreenTracker: started page "${this.pageName}", pageId ${this.customPageID}`
+    );
     BTTScreenTracker.viewingManualStart(this.pageName, this.customPageID);
-    console.log('Started Tracking Page : ', this.pageName);
   }
 
   stopTracking() {
-    Logger.instance.log(`Stopped tracking ${this.pageName}`);
-    console.log('Stopped Tracking Page :', this.pageName);
+    Logger.debug(
+      `BTTScreenTracker: stopped page "${this.pageName}", pageId ${this.customPageID}`
+    );
     BTTScreenTracker.viewingManualEnd(this.pageName, this.customPageID);
   }
 

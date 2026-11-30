@@ -1,5 +1,5 @@
 import BttSdk from './BttSdk';
-import Logger from './Logger';
+import Logger, { type LogLevel } from './Logger';
 import PurchaseConfirmation from './PurchaseConfirmation';
 
 /**
@@ -26,16 +26,16 @@ class BTTTimer {
 
   async startTimer() {
     if (this.run && !this.run.stopped) {
-      this.log('startTimer called again before stopTimer, previous timer discarded');
+      this.log('warn', 'startTimer called again before stopTimer, previous timer discarded');
     }
 
     const run: TimerRun = { started: Promise.resolve(), timerId: '', stopped: false };
     run.started = BttSdk.bttStartTimer({ btt_page_name: this.pageName }).then(
       (result?: { btt_timer_id?: string }) => {
         run.timerId = result?.btt_timer_id ?? '';
-        this.log(`Timer started, timerId: ${run.timerId}`);
+        this.log('debug', `started, timerId ${run.timerId}`);
       },
-      (error: unknown) => this.log(`Timer start failed, error: ${error}`)
+      (error: unknown) => this.log('error', `start failed: ${error}`)
     );
 
     this.run = run;
@@ -47,7 +47,7 @@ class BTTTimer {
   ) {
     const run = this.run;
     if (!run || run.stopped) {
-      this.log(`stopTimer ignored: timer ${run ? 'already stopped' : 'not started'}`);
+      this.log('warn', `stopTimer ignored, timer ${run ? 'already stopped' : 'not started'}`);
       return;
     }
 
@@ -60,15 +60,15 @@ class BTTTimer {
 
   private sendStop(run: TimerRun, values: object) {
     if (!run.timerId) {
-      this.log('stopTimer ignored: timer start failed');
+      this.log('warn', 'stopTimer ignored, timer start failed');
       return;
     }
     BttSdk.bttStopTimer({ btt_timer_id: run.timerId, ...values });
-    this.log(`Timer stopped, timerId: ${run.timerId}`);
+    this.log('debug', `stopped, timerId ${run.timerId}`);
   }
 
-  private log(message: string) {
-    Logger.instance.log(`${message}, pageName: ${this.pageName}`);
+  private log(level: LogLevel, message: string) {
+    Logger[level](`BTTTimer "${this.pageName}": ${message}`);
   }
 }
 

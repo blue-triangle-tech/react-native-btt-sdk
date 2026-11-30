@@ -31,8 +31,11 @@ class BTTConfiguration {
       sdkVersion: packageJson.version,
     };
     setUpInterceptors();
-    if (bttOptions.debug) {
-      // Before bttConfigure, so native configuration logs are printed too.
+    // SDK logs are printed only when `debug` is on; otherwise nothing is observed.
+    // Set before bttConfigure, so native configuration logs are printed too.
+    const printLogs = bttOptions.debug === true;
+    Logger.setEnabled(printLogs);
+    if (printLogs) {
       BTTNativeLogger.start();
     } else {
       BTTNativeLogger.stop();
@@ -40,8 +43,8 @@ class BTTConfiguration {
     const sessionId = await BttSdk.bttConfigure(dictionary);
     BTTDM.instance.bttOptions = bttOptions;
     BTTDM.instance.sessionID = sessionId;
-    Logger.instance.log(
-      `Configuration Done. Options: ${bttOptions}, Session ID: ${sessionId}`
+    Logger.info(
+      `BTTConfiguration: configured, sessionId ${sessionId}, options ${JSON.stringify(dictionary)}`
     );
 
     if(bttOptions.crashLevel !== CrashLevel.None) {

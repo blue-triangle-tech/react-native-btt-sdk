@@ -404,6 +404,16 @@ class BttSdk: RCTEventEmitter {
         let trace = (stackTrace?.isEmpty ?? true) ? nil : stackTrace
         BlueTriangle.logError(JsError(description: title), isFatal: isFatal, stackTrace: trace)
     }
+
+    /// Log line from the JS SDK (src/Logger.tsx). Written to the system log and forwarded back
+    /// to the React Native console like every other native log. Only when `debug` is on.
+    /// - Parameters:
+    ///   - level: "debug", "info", "warn" or "error".
+    ///   - message: Already prefixed with the JS component name.
+    @objc(bttLog:message:)
+    func bttLog(_ level: String, message: String) {
+        BttSdk.log("[JS] \(message)", level: LogLevel(rawValue: level) ?? .debug)
+    }
 }
 
 // MARK: - Remote config
@@ -429,7 +439,7 @@ extension BttSdk {
             // The system log truncates messages over ~1 KB, so long JSON is logged in numbered parts.
             let parts = chunks(configJson, maxLength: 800)
             for (index, part) in parts.enumerated() {
-                NSLog("[BttSdk] React SDK remote config changed (%d/%d): %@", index + 1, parts.count, part)
+                NSLog("BlueTriangle : React SDK remote config changed (%d/%d): %@", index + 1, parts.count, part)
             }
             // The JS console has no such limit (debug only).
             forwardToJS("React SDK remote config changed: \(configJson)", level: .info)
@@ -539,7 +549,7 @@ extension BttSdk {
         logStateLock.unlock()
         guard enabled else { return }
         let text = message()
-        NSLog("[BttSdk] %@", text)
+        NSLog("BlueTriangle : %@", text)
         forwardToJS(text, level: level)
     }
 
