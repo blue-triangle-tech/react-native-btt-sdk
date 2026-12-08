@@ -32,5 +32,14 @@ target 'BttSdkExample' do
       :mac_catalyst_enabled => false,
       # :ccache_enabled => true
     )
+
+    # fmt 11.0.2 (React Native 0.78) does not compile with Xcode 27's clang in C++20
+    # ("call to consteval function ... is not a constant expression"). C++17 turns consteval off.
+    installer.pods_project.targets.each do |target|
+      next unless target.name == 'fmt'
+      target.build_configurations.each do |build_config|
+        build_config.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++17'
+      end
+    end
   end
 end
