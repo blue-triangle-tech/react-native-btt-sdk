@@ -1,7 +1,7 @@
 // BTTScreenTracker.js
 import BttSdk from './BttSdk';
 import Logger from './Logger';
-import BTTRemoteConfig from './BTTRemoteConfig';
+import BTTDM from './BTTDM';
 import BTTJSHangTracker from './BTTJSHangTracker';
 
 class BTTScreenTracker {
@@ -38,7 +38,7 @@ class BTTScreenTracker {
     // Automatic screens only. The navigation tracker starts the focused screen only, so one
     // stall is never reported by two screens.
     BTTScreenTracker.stopHangTracker(pageId);
-    if (BTTRemoteConfig.enableScreenResponsiveness()) {
+    if (BTTDM.instance.isScreenResponsivenessEnabled()) {
       const hangTracker = new BTTJSHangTracker(String(name), String(pageId));
       BTTScreenTracker.hangTrackers.set(pageId, hangTracker);
       hangTracker.start();

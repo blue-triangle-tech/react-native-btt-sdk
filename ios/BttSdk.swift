@@ -17,8 +17,12 @@ class BttSdk: RCTEventEmitter {
         BttSdk.setActiveModule(self)
     }
 
+    override static func requiresMainQueueSetup() -> Bool {
+        return false
+    }
+
     override func supportedEvents() -> [String]! {
-        [BttSdk.nativeLogEvent]
+        [BttSdk.nativeLogEvent, BttSdk.sdkConfigurationChange]
     }
 
     override func startObserving() {
@@ -33,6 +37,9 @@ class BttSdk: RCTEventEmitter {
     func bttConfigure(_ dictionary: [String: Any], resolve:RCTPromiseResolveBlock,reject:RCTPromiseRejectBlock) {
 
         BttSdk.setDebugLogging(dictionary["debug"] as? Bool ?? false)
+        if dictionary["debug"] as? Bool ?? false {
+            BttSdk.dropJSEchoFromXcodeConsole()
+        }
         BttSdk.log("bttConfigure: \(dictionary)")
         // Before BlueTriangle.configure, so native SDK configuration logs are forwarded too.
         BttSdk.observeNativeSDKLogs(debug: dictionary["debug"] as? Bool ?? false)
@@ -414,6 +421,13 @@ class BttSdk: RCTEventEmitter {
     func bttLog(_ level: String, message: String) {
         BttSdk.log("[JS] \(message)", level: LogLevel(rawValue: level) ?? .debug)
     }
+
+    @objc
+    func setGroupName(_ value : String?){
+        if let value = value {
+            BlueTriangle.setGroupName(value)
+        }
+    }
 }
 
 // MARK: - Remote config
@@ -443,7 +457,49 @@ extension BttSdk {
             }
             // The JS console has no such limit (debug only).
             forwardToJS("React SDK remote config changed: \(configJson)", level: .info)
+            // Always sent: BTTSdkConfiguration applies it to network and screen tracking.
+            activeModuleForEvents()?.sendConfigToReactNative(config)
         }
+    }
+
+    /// Sends the configuration to JS as the `SdkConfigurationChange` event (src/BTTSdkConfiguration.ts).
+    func sendConfigToReactNative(_ config: SdkConfiguration) {
+        let params: [String: Any] = [
+            "enableAllTracking": config.enableAllTracking,
+            "ignoreScreens": config.ignoreScreens,
+            "enableScreenTracking": config.enableScreenTracking,
+            "networkSampleRateSDK": config.networkSampleRateSDK,
+            "enableGrouping": config.enableGrouping,
+            "groupingIdleTime": config.groupingIdleTime,
+            "enableCrashTracking": config.enableCrashTracking,
+            "enableANRTracking": config.enableANRTracking,
+            "enableMemoryWarning": config.enableMemoryWarning,
+            "enableLaunchTime": config.enableLaunchTime,
+            "enableWebViewStitching": config.enableWebViewStitching,
+            "enableNetworkStateTracking": config.enableNetworkStateTracking,
+            "enableGroupingTapDetection": config.enableGroupingTapDetection,
+            "configKey": config.configKey,
+            "checkoutTrackingEnabled": config.checkoutTrackingEnabled,
+            "checkoutClassName": config.checkoutClassName,
+            "checkoutURL": config.checkoutURL,
+            "checkoutAmount": config.checkoutAmount,
+            "checkoutCartCount": config.checkoutCartCount,
+            "checkoutCartCountCheckout": config.checkoutCartCountCheckout,
+            "checkoutOrderNumber": config.checkoutOrderNumber,
+            "checkoutTimeValue": config.checkoutTimeValue,
+            "ignoreBreadcrumbs": config.ignoreBreadcrumbs,
+            "enableBreadcrumbs": config.enableBreadcrumbs,
+            "enableAppInstall": config.enableAppInstall,
+            "enableForceRestart": config.enableForceRestart,
+            "forceRestartDuration": config.forceRestartDuration,
+            "enableScreenResponsiveness": config.enableScreenResponsiveness,
+            "fatalErrorSampleRate": config.fatalErrorSampleRate as Any,
+            "nonFatalErrorSampleRate": config.nonFatalErrorSampleRate as Any,
+            "shouldNetworkCapture": config.shouldNetworkCapture,
+            "shouldReportFatalErrors": config.shouldReportFatalErrors,
+            "shouldReportNonFatalErrors": config.shouldReportNonFatalErrors,
+        ]
+        sendEventIfListening(BttSdk.sdkConfigurationChange, body: params)
     }
 
     /// Every field of the configuration as pretty JSON (read by reflection, so new fields are included).
@@ -479,39 +535,10 @@ extension BttSdk {
     }
     */
 
-    // Values (defaults apply until the first configuration arrives)
-
+    /// Gates the screen tracking calls. True until the first configuration arrives.
     static var enableScreenTracking: Bool {
         // TODO: Remove the comment once native SDK release
         true // remoteValue(\.enableScreenTracking, default: true)
-    }
-
-    static var shouldNetworkCapture: Bool {
-        // TODO: Remove the comment once native SDK release
-        true // remoteValue(\.shouldNetworkCapture, default: true)
-    }
-
-    static var enableScreenResponsiveness: Bool {
-        // TODO: Remove the comment once native SDK release
-        true // remoteValue(\.enableScreenResponsiveness, default: true)
-    }
-
-    /// Per-session network capture decision made by the native SDK (sampling + remote config).
-    @objc
-    func getShouldNetworkCapture() -> NSNumber {
-        NSNumber(value: BttSdk.shouldNetworkCapture)
-    }
-
-    /// Automatic screen tracking enabled by the native SDK's applied configuration.
-    @objc
-    func getEnableScreenTracking() -> NSNumber {
-        NSNumber(value: BttSdk.enableScreenTracking)
-    }
-
-    /// Screen responsiveness (including JS thread hang reporting) enabled by the applied configuration.
-    @objc
-    func getEnableScreenResponsiveness() -> NSNumber {
-        NSNumber(value: BttSdk.enableScreenResponsiveness)
     }
 }
 
@@ -524,6 +551,8 @@ extension BttSdk {
 
     /// Must match `NATIVE_LOG_EVENT` in src/BTTNativeLogger.tsx.
     static let nativeLogEvent = "BttSdkNativeLog"
+    /// Must match `SDK_CONFIGURATION_CHANGE_EVENT` in src/BTTSdkConfiguration.ts and the Android module.
+    static let sdkConfigurationChange = "SdkConfigurationChange"
 
     enum LogLevel: String {
         case verbose, debug, info, warn, error
@@ -538,8 +567,33 @@ extension BttSdk {
         logStateLock.lock(); debugLogging = enabled; logStateLock.unlock()
     }
 
+    private static var xcodeConsoleFilterInstalled = false
+
+    /// The JS console prints every native line again (`BlueTriangle iOS : …`, `BlueTriangle JS : …`),
+    /// and React Native copies each JS console line into the Xcode console, where the native line
+    /// already is. Drops that copy, so each line shows once in Xcode. DevTools still gets them.
+    static func dropJSEchoFromXcodeConsole() {
+        logStateLock.lock(); defer { logStateLock.unlock() }
+        guard !xcodeConsoleFilterInstalled else { return }
+        xcodeConsoleFilterInstalled = true
+        let previous = RCTGetLogFunction()
+        RCTSetLogFunction { level, source, fileName, lineNumber, message in
+            if source == .javaScript, let message,
+               message.hasPrefix("BlueTriangle iOS : ") || message.hasPrefix("BlueTriangle JS : ") {
+                return
+            }
+            previous?(level, source, fileName, lineNumber, message)
+        }
+    }
+
     fileprivate static func setActiveModule(_ module: BttSdk) {
         logStateLock.lock(); activeModule = module; logStateLock.unlock()
+    }
+
+    /// The live module instance, for events that are sent whether or not `debug` is on.
+    static func activeModuleForEvents() -> BttSdk? {
+        logStateLock.lock(); defer { logStateLock.unlock() }
+        return activeModule
     }
 
     /// Bridge log: written to the Xcode console and forwarded to JS. Only when `debug` is on.
@@ -564,17 +618,21 @@ extension BttSdk {
     }
 
     private func sendLog(_ message: String, level: LogLevel) {
-        listenerLock.lock()
-        let listening = hasListeners
-        listenerLock.unlock()
-        // No JS listener yet: dropping avoids RCTEventEmitter's "no listeners" warning.
-        guard listening else { return }
-        sendEvent(withName: BttSdk.nativeLogEvent, body: [
+        sendEventIfListening(BttSdk.nativeLogEvent, body: [
             "platform": "ios",
             "level": level.rawValue,
             "message": message,
             "timestamp": Date().timeIntervalSince1970 * 1000,
         ])
+    }
+
+    func sendEventIfListening(_ name: String, body: [String: Any]) {
+        listenerLock.lock()
+        let listening = hasListeners
+        listenerLock.unlock()
+        // No JS listener yet: dropping avoids RCTEventEmitter's "no listeners" warning.
+        guard listening else { return }
+        sendEvent(withName: name, body: body)
     }
 
     /// Forwards every native SDK log line (`BlueTriangle.setLogListener`) to JS when `debug` is on.

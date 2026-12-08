@@ -4,6 +4,8 @@ import BTTDM from './BTTDM';
 import BttSdk from './BttSdk';
 import Logger from './Logger';
 import BTTCrashTracker from './BTTCrashTracker';
+import type { SdkConfiguration } from './BTTSdkConfiguration';
+import BTTSdkConfiguration from './BTTSdkConfiguration';
 import BTTNativeLogger from './BTTNativeLogger';
 import packageJson from '../package.json';
 
@@ -30,6 +32,9 @@ class BTTConfiguration {
       sdkId: SDK_ID,
       sdkVersion: packageJson.version,
     };
+    // Set before bttConfigure: native sends configuration events (logged via Logger, which checks
+    // bttOptions.debug) while configure is still running.
+    BTTDM.instance.bttOptions = bttOptions;
     setUpInterceptors();
     // SDK logs are printed only when `debug` is on; otherwise nothing is observed.
     // Set before bttConfigure, so native configuration logs are printed too.
@@ -40,8 +45,10 @@ class BTTConfiguration {
     } else {
       BTTNativeLogger.stop();
     }
+    // Subscribe before bttConfigure: native delivers the current configuration as soon as
+    // the listener is registered during configure.
+    BTTSdkConfiguration.startListening();
     const sessionId = await BttSdk.bttConfigure(dictionary);
-    BTTDM.instance.bttOptions = bttOptions;
     BTTDM.instance.sessionID = sessionId;
     Logger.info(
       `BTTConfiguration: configured, sessionId ${sessionId}, options ${JSON.stringify(dictionary)}`
@@ -54,6 +61,14 @@ class BTTConfiguration {
 
   static getSessionId() {
     return BTTDM.instance.sessionID;
+  }
+
+  /**
+   * Latest configuration received from the native SDK, including the current
+   * session's sampling decisions. Undefined until the first configuration arrives.
+   */
+  static getSdkConfiguration(): SdkConfiguration | undefined {
+    return BTTSdkConfiguration.current;
   }
 }
 

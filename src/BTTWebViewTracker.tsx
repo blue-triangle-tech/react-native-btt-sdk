@@ -1,6 +1,5 @@
 import packageJson from '../package.json';
 import BTTDM from './BTTDM';
-import BTTRemoteConfig from './BTTRemoteConfig';
 import Logger from './Logger';
 
 class BTTWebViewTracker {
@@ -8,7 +7,7 @@ class BTTWebViewTracker {
     const sessionId: string | undefined = BTTDM.instance.sessionID;
     const version: string = packageJson.version;
     const networkCaptureEnabled =
-      BTTRemoteConfig.shouldNetworkCapture() ? 'on' : 'off';
+      BTTDM.instance.shouldNetworkCapture() ? 'on' : 'off';
     const sdkVersion = 'iOS_' + version + '';
 
     const expirationTime = new Date(new Date().getTime() + 1800000);

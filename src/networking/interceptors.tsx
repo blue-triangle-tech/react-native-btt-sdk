@@ -1,6 +1,5 @@
 import BTTHTTPTracker from './BTTHTTPTracker';
 import XHRInterceptor from './XHRInterceptor';
-import BTTRemoteConfig from '../BTTRemoteConfig';
 import Logger from '../Logger';
 
 type RequestState = {
@@ -23,8 +22,8 @@ const setUpXMLHTTPRequestInterceptor = () => {
 
   XHRInterceptor.setSendCallback((data, request) => {
     const state = request && requests.get(request);
-    // Session not sampled for network capture: never start a native tracker.
-    if (!state || !BTTRemoteConfig.shouldNetworkCapture()) {
+    // Interception is turned off (setInterceptionEnabled) when the session is not sampled for capture.
+    if (!state) {
       return;
     }
     try {
@@ -76,6 +75,21 @@ const setUpXMLHTTPRequestInterceptor = () => {
       }
     }
   );
+};
+/**
+ * Turns HTTP interception on or off. Disabling restores the original XMLHttpRequest methods
+ * and clears the callbacks, so enabling again re-installs them. Safe to call repeatedly.
+ */
+export const setInterceptionEnabled = (enabled: boolean) => {
+  if (enabled) {
+    if (!XHRInterceptor.isInterceptorEnabled()) {
+      setUpXMLHTTPRequestInterceptor();
+      console.log('XHRInterceptor enabled');
+    }
+  } else {
+    XHRInterceptor.disableInterception();
+    console.log('XHRInterceptor disabled');
+  }
 };
 
 export default () => {

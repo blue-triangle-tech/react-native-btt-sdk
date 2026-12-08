@@ -18,12 +18,9 @@ RCT_EXTERN_METHOD(viewStart:(NSString *)page
                   pageId:(NSString *)pageId)
 RCT_EXTERN_METHOD(viewingEnd:(NSString *)page
                   pageId:(NSString *)pageId)
-RCT_EXTERN__BLOCKING_SYNCHRONOUS_METHOD(getShouldNetworkCapture)
 RCT_EXTERN_METHOD(reportJSHang:(NSString *)page
                   pageId:(NSString *)pageId
                   durationMs:(double)durationMs)
-RCT_EXTERN__BLOCKING_SYNCHRONOUS_METHOD(getEnableScreenTracking)
-RCT_EXTERN__BLOCKING_SYNCHRONOUS_METHOD(getEnableScreenResponsiveness)
 RCT_EXTERN_METHOD(getSessionId:(RCTPromiseResolveBlock)resolve
                   withRejecter:(RCTPromiseRejectBlock)reject)
 
@@ -50,6 +47,7 @@ RCT_EXTERN_METHOD(setCustomCategory2:(NSString *)value)
 RCT_EXTERN_METHOD(setCustomCategory3:(NSString *)value)
 RCT_EXTERN_METHOD(setCustomCategory4:(NSString *)value)
 RCT_EXTERN_METHOD(setCustomCategory5:(NSString *)value)
+RCT_EXTERN_METHOD(setGroupName:(NSString *)value)
 
 // method exposed for getting the js stack
 RCT_EXTERN_METHOD(trackJsError:(NSString *)title
@@ -59,10 +57,5 @@ RCT_EXTERN_METHOD(trackJsError:(NSString *)title
 // JS SDK log lines, printed through the native logger
 RCT_EXTERN_METHOD(bttLog:(NSString *)level
                   message:(NSString *)message)
-
-+ (BOOL)requiresMainQueueSetup
-{
-  return NO;
-}
 
 @end

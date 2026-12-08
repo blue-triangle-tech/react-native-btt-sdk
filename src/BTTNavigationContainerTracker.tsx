@@ -1,13 +1,12 @@
 import { AppState } from 'react-native';
 import BTTScreenTracker from './BTTScreenTracker';
-import BTTRemoteConfig from './BTTRemoteConfig';
-import Logger from './Logger';
-
-let trackerName = '';
-let trackerID = '';
+import BttSdk from './BttSdk';
+import BTTDM from './BTTDM';
 
 interface NavigationRef {
-  getCurrentRoute(): Route;
+  getCurrentRoute(): Route | undefined;
+  getCurrentOptions?(): ScreenOptions | undefined;
+  addListener?(type: 'options', callback: () => void): () => void;
 }
 
 interface Route {
@@ -15,76 +14,136 @@ interface Route {
   name: string;
 }
 
+interface ScreenOptions {
+  title?: string;
+  headerTitle?: unknown;
+}
+
+interface ActiveScreen {
+  id: string;
+  name: string;
+}
+
+function getScreenTitle(options: ScreenOptions | undefined): string | undefined {
+  const title = [options?.headerTitle, options?.title].find(
+    (value): value is string => typeof value === 'string' && value.trim() !== ''
+  );
+  return title?.trim();
+}
+
+function getScreenName(route: Route, options: ScreenOptions | undefined): string {
+  return getScreenTitle(options) ?? route.name;
+}
+
 class BTTNavigationContainerTracker {
 
-  private static isListenerAttached: Boolean = false
+  private static isListenerAttached: boolean = false
+  private static activeScreen: ActiveScreen | undefined;
+  /** Latest navigation container, so a configuration change can start tracking its current screen. */
+  private static navigationRef: NavigationRef | undefined;
 
-  static applicationDidEnterBackground(navigationRef: NavigationRef) {
-    // Automatic screen tracking disabled by the native SDK's configuration.
-    if (!BTTRemoteConfig.enableScreenTracking()) return;
-
-    const route = navigationRef?.getCurrentRoute?.();
-
-    if (!route) return;
-
-    const currentKey = route?.key;
-    const currentName = route?.name;
-
-    if (currentName && currentKey) {
-      BTTScreenTracker.viewingEnd(currentName, currentKey);
+  /**
+   * Called on every native configuration change. Ends the active screen when screen tracking is
+   * turned off, and starts the current screen when it is turned back on.
+   */
+  static onSdkConfigurationChanged() {
+    if (!BTTDM.instance.isScreenTrackingEnabled()) {
+      BTTNavigationContainerTracker.endActiveScreen();
+      return;
     }
-    // Forget the ended screen so it is started again when the app returns to the foreground.
-    trackerName = '';
-    trackerID = '';
+    const navigationRef = BTTNavigationContainerTracker.navigationRef;
+    if (navigationRef && !BTTNavigationContainerTracker.activeScreen) {
+      BTTNavigationContainerTracker.onContainerStateChange(navigationRef);
+    }
   }
-  
-  static onContainerStateChange(navigationRef: NavigationRef) {
-    // Automatic screen tracking disabled by the native SDK's configuration.
-    if (!BTTRemoteConfig.enableScreenTracking()) return;
 
+  static applicationDidEnterBackground(_navigationRef?: NavigationRef) {
+    BTTNavigationContainerTracker.endActiveScreen();
+  }
+
+  static onContainerStateChange(navigationRef: NavigationRef) {
     const route = navigationRef?.getCurrentRoute?.();
 
-    if (!route) return;
+    if (!route?.key || !route.name) return;
 
-    const currentKey = route?.key;
-    const currentName = route?.name;
+    BTTNavigationContainerTracker.navigationRef = navigationRef;
 
-    // Extra safety
-    if (!currentKey || !currentName) return;
-
-    if (!this.isListenerAttached) {
-      this.attachBackgroundListener(navigationRef);
-      this.isListenerAttached = true;
+    // Listeners are attached even while screen tracking is off, so it can be turned back on later.
+    if (!BTTNavigationContainerTracker.isListenerAttached) {
+      BTTNavigationContainerTracker.attachBackgroundListener(navigationRef);
+      BTTNavigationContainerTracker.attachOptionsListener(navigationRef);
+      BTTNavigationContainerTracker.isListenerAttached = true;
     }
 
-    const previousRouteName = trackerName;
-    const previousRouteId = trackerID;
-
-    // First screen load, return from background, or route change
-    if (previousRouteId !== currentKey) {
-      // End screen A (and its hang tracker) before starting screen B.
-      if (previousRouteName && previousRouteId) {
-        BTTScreenTracker.viewingEnd(previousRouteName, previousRouteId);
-      }
-
-      BTTScreenTracker.viewStart(currentName, currentKey);
-
-      trackerName = currentName;
-      trackerID = currentKey;
+    if (!BTTDM.instance.isScreenTrackingEnabled()) {
+      BTTNavigationContainerTracker.endActiveScreen();
+      return;
     }
+
+    if (BTTNavigationContainerTracker.activeScreen?.id === route.key) return;
+
+    BTTNavigationContainerTracker.endActiveScreen();
+
+    const name = getScreenName(route, navigationRef.getCurrentOptions?.());
+    BTTScreenTracker.viewStart(name, route.key);
+    BTTNavigationContainerTracker.activeScreen = { id: route.key, name };
+  }
+
+  private static endActiveScreen() {
+    const screen = BTTNavigationContainerTracker.activeScreen;
+    if (!screen) return;
+
+    BTTScreenTracker.viewingEnd(screen.name, screen.id);
+    BTTNavigationContainerTracker.activeScreen = undefined;
   }
 
   private static attachBackgroundListener(navigationRef: NavigationRef) {
-    Logger.debug('BTTNavigationContainerTracker: listening for app state changes');
+    console.log("Attached Background Listener..")
     AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        Logger.debug('BTTNavigationContainerTracker: app in foreground, restarting current screen');
+        console.log("App moved to foreground")
         BTTNavigationContainerTracker.onContainerStateChange(navigationRef);
       } else if (state === 'background') {
-        Logger.debug('BTTNavigationContainerTracker: app in background, ending current screen');
+        console.log("App moved to background")
         BTTNavigationContainerTracker.applicationDidEnterBackground(navigationRef);
       }
     });
+  }
+
+  private static attachOptionsListener(navigationRef: NavigationRef) {
+    navigationRef.addListener?.('options', () => {
+      const active = BTTNavigationContainerTracker.activeScreen;
+      if (!active) return;
+
+      // Options can change for a screen that is not the one being tracked.
+      const route = navigationRef?.getCurrentRoute?.();
+      if (route?.key !== active.id || !route.name) return;
+
+      // Only a title carries a better name than the one the screen started with.
+      // An options change without one says nothing about naming, and the route
+      // name is already in use, so there is nothing to apply.
+      const title = getScreenTitle(navigationRef.getCurrentOptions?.());
+      if (!title || title === active.name) return;
+
+      // Only remember the new name once it has actually been applied, so a later
+      // options event can try again.
+      if (BTTNavigationContainerTracker.applyGroupName(title)) {
+        active.name = title;
+      }
+    });
+  }
+
+  private static applyGroupName(name: string): boolean {
+    try {
+      if (typeof BttSdk?.setGroupName !== 'function') {
+        return false;
+      }
+
+      BttSdk.setGroupName(name);
+      return true;
+    } catch (error) {
+      return false;
+    }
   }
 }
 

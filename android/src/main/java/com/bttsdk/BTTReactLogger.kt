@@ -8,9 +8,10 @@ import com.facebook.react.bridge.ReactApplicationContext
 /**
  * Logger installed into the native SDK when `debug` is enabled.
  *
- * Every line from the native SDK and from this bridge is written to logcat (as the SDK's own
- * logger does) and also sent to JS as a [EVENT] event, where `BTTNativeLogger` prints it to the
- * React Native / Metro console. This lets customers debug without Android Studio.
+ * Every line from the native SDK and from this bridge is sent to JS as a [EVENT] event, where
+ * `BTTNativeLogger` prints it to the React Native console. This lets customers debug without
+ * Android Studio. React Native also copies that console line into logcat (tag `ReactNativeJS`),
+ * so a line is written to logcat here only when it could not be sent to JS. Each line appears once.
  *
  * The SDK drops the logger in non-debuggable (release) apps, so nothing is forwarded there.
  */
@@ -24,14 +25,16 @@ internal class BTTReactLogger(
     override fun log(logLevel: Int, throwable: Throwable?, message: String) {
         if (logLevel < minLevel) return
         val text = if (throwable == null) message else "$message\n${Log.getStackTraceString(throwable)}"
-        Log.println(logLevel, TAG, text)
-        emit(logLevel, text)
+        if (!emit(logLevel, text)) {
+            Log.println(logLevel, TAG, text)
+        }
     }
 
-    private fun emit(logLevel: Int, message: String) {
+    /** Returns whether the line was sent to JS. */
+    private fun emit(logLevel: Int, message: String): Boolean {
         // Logging must never break the app.
-        try {
-            if (!reactContext.hasActiveReactInstance()) return
+        return try {
+            if (!reactContext.hasActiveReactInstance()) return false
             val log = Arguments.createMap().apply {
                 putString("platform", "android")
                 putString("level", levelName(logLevel))
@@ -39,8 +42,10 @@ internal class BTTReactLogger(
                 putDouble("timestamp", System.currentTimeMillis().toDouble())
             }
             reactContext.emitDeviceEvent(EVENT, log)
+            true
         } catch (e: Exception) {
             Log.w(TAG, "Unable to forward log to JS: ${e.message}")
+            false
         }
     }
 

@@ -1,6 +1,7 @@
 package com.bttsdk
 
 import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.Promise
@@ -18,17 +19,15 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import java.lang.Long.parseLong
-import java.lang.reflect.Modifier
-import org.json.JSONArray
-import org.json.JSONObject
 
 class BttSdkModule(reactContext: ReactApplicationContext) :
-    ReactContextBaseJavaModule(reactContext) {
+    ReactContextBaseJavaModule(reactContext), IConfigListener {
 
     override fun getName() = NAME
 
     companion object {
         const val NAME = "BttSdk"
+        const val SDK_CONFIGURATION_CHANGE = "SdkConfigurationChange"
     }
 
     @ReactMethod
@@ -66,7 +65,6 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
         if (!sdkId.isNullOrEmpty() && !sdkVersion.isNullOrEmpty()) {
             Tracker.setSdkInfo(Tracker.SdkInfo(sdkVersion = sdkVersion, sdkId = sdkId))
         }
-        RemoteConfig.observeRemoteConfig(config)
         val tracker = Tracker.init(reactApplicationContext.applicationContext as Application, config)
         // On a JS reload, Tracker.init returns the existing tracker and ignores `config`.
         // Install the logger on the configuration the SDK actually uses, bound to this
@@ -75,17 +73,13 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
         if (config.isDebug && activeConfig.isDebug) {
             activeConfig.logger = BTTReactLogger(reactApplicationContext, activeConfig.debugLevel)
         }
-        RemoteConfig.useConfiguration(activeConfig)
+
+        // Static registration: works even when remote config has disabled tracking (Tracker.instance == null),
+        // and immediately delivers the current session's configuration.
+        Tracker.setConfigurationListener(this)
         activeConfig.logger?.debug("bttConfigure: done, session ID ${activeConfig.sessionId}")
         promise.resolve(activeConfig.sessionId)
     }
-
-    // Required by NativeEventEmitter (native log events, see BTTReactLogger).
-    @ReactMethod
-    fun addListener(eventName: String) {}
-
-    @ReactMethod
-    fun removeListeners(count: Int) {}
 
     @ReactMethod
     fun getSessionId(promise: Promise) {
@@ -354,6 +348,11 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
     }
 
     @ReactMethod
+    fun setGroupName(value : String?){
+        value?.let { Tracker.instance?.setGroupName(it) }
+    }
+
+    @ReactMethod
     fun setCampaignName(value : String?){
         Tracker.instance?.setSessionCampaignName(value)
     }
@@ -421,56 +420,82 @@ class BttSdkModule(reactContext: ReactApplicationContext) :
 
     // region Remote config (applied by the native SDK for this session)
 
-    @ReactMethod(isBlockingSynchronousMethod = true)
-    fun getShouldNetworkCapture(): Boolean = RemoteConfig.shouldNetworkCapture
-
-    @ReactMethod(isBlockingSynchronousMethod = true)
-    fun getEnableScreenTracking(): Boolean = RemoteConfig.enableScreenTracking
-
-    @ReactMethod(isBlockingSynchronousMethod = true)
-    fun getEnableScreenResponsiveness(): Boolean = RemoteConfig.enableScreenResponsiveness
-
-    private object RemoteConfig : IConfigListener {
+    /** Latest configuration from [onConfigurationChanged]. JS gets it through [SDK_CONFIGURATION_CHANGE]. */
+    private object RemoteConfig {
         @Volatile
-        private var configuration: SdkConfiguration? = null
+        var configuration: SdkConfiguration? = null
 
-        @Volatile
-        private var bttConfiguration: BlueTriangleConfiguration? = null
-
-        // Must be called before Tracker.init so the first configuration is received.
-        fun observeRemoteConfig(bttConfiguration: BlueTriangleConfiguration) {
-            this.bttConfiguration = bttConfiguration
-            Tracker.setConfigurationListener(this)
-        }
-
-        /** The configuration the running tracker uses (differs from the new one after a JS reload). */
-        fun useConfiguration(bttConfiguration: BlueTriangleConfiguration) {
-            this.bttConfiguration = bttConfiguration
-        }
-
-        override fun onConfigurationChanged(config: SdkConfiguration) {
-            configuration = config
-            val message = "React SDK remote config changed: ${toJson(config)}"
-            // In debug, also forwarded to the JS console; otherwise logcat only.
-            bttConfiguration?.logger?.info(message) ?: Log.i("BlueTriangle", message)
-        }
-
-        private fun toJson(config: SdkConfiguration): String {
-            val json = JSONObject()
-            for (field in config.javaClass.declaredFields) {
-                if (Modifier.isStatic(field.modifiers)) continue
-                field.isAccessible = true
-                val value = field.get(config)
-                json.put(field.name, if (value is Collection<*>) JSONArray(value) else value ?: JSONObject.NULL)
-            }
-            return json.toString(2)
-        }
-
-        // Defaults apply until the first configuration arrives.
+        // Gates the screen tracking calls. True until the first configuration arrives.
         val enableScreenTracking: Boolean get() = configuration?.enableScreenTracking ?: true
-        val enableScreenResponsiveness: Boolean get() = configuration?.enableScreenResponsiveness ?: true
-        val shouldNetworkCapture: Boolean get() = true // configuration?.shouldNetworkCapture ?: true
     }
 
     // endregion
+
+    // Required by NativeEventEmitter (native log and configuration events).
+    @ReactMethod
+    fun addListener(eventName: String) {
+    }
+
+    @ReactMethod
+    fun removeListeners(count: Int) {
+    }
+
+    override fun onConfigurationChanged(config: SdkConfiguration) {
+        RemoteConfig.configuration = config
+        sendConfigToReactNative(config)
+    }
+
+    private fun sendConfigToReactNative(config: SdkConfiguration) {
+        val params = Arguments.createMap()
+
+        params.putBoolean("enableAllTracking", config.enableAllTracking)
+        params.putArray("ignoreScreens", Arguments.fromList(config.ignoreScreens))
+        params.putBoolean("enableScreenTracking", config.enableScreenTracking)
+        // TODO: Remove the comment once native SDK release
+        // params.putDouble("networkSampleRateSDK", config.networkSampleRateSDK)
+        params.putBoolean("enableGrouping", config.enableGrouping)
+        params.putInt("groupingIdleTime", config.groupingIdleTime)
+        params.putBoolean("enableCrashTracking", config.enableCrashTracking)
+        params.putBoolean("enableANRTracking", config.enableANRTracking)
+        params.putBoolean("enableMemoryWarning", config.enableMemoryWarning)
+        params.putBoolean("enableLaunchTime", config.enableLaunchTime)
+        params.putBoolean("enableWebViewStitching", config.enableWebViewStitching)
+        params.putBoolean("enableNetworkStateTracking", config.enableNetworkStateTracking)
+        params.putBoolean("enableGroupingTapDetection", config.enableGroupingTapDetection)
+        params.putString("configKey", config.configKey)
+        // TODO: Remove the comment once native SDK release
+        /*
+        params.putBoolean("checkoutTrackingEnabled", config.checkoutTrackingEnabled)
+        params.putArray("checkoutClassName", Arguments.fromList(config.checkoutClassName))
+        params.putString("checkoutURL", config.checkoutURL)
+        params.putDouble("checkoutAmount", config.checkoutAmount)
+        params.putInt("checkoutCartCount", config.checkoutCartCount)
+        params.putInt("checkoutCartCountCheckout", config.checkoutCartCountCheckout)
+        params.putString("checkoutOrderNumber", config.checkoutOrderNumber)
+        params.putInt("checkoutTimeValue", config.checkoutTimeValue)
+        params.putArray("ignoreBreadcrumbs", Arguments.fromList(config.ignoreBreadcrumbs))
+        params.putBoolean("enableBreadcrumbs", config.enableBreadcrumbs)
+        */
+        params.putBoolean("enableAppInstall", config.enableAppInstall)
+        params.putBoolean("enableForceRestart", config.enableForceRestart)
+        params.putDouble("forceRestartDuration", config.forceRestartDuration)
+        params.putBoolean("enableScreenResponsiveness", config.enableScreenResponsiveness)
+        config.fatalErrorSampleRate?.let { params.putDouble("fatalErrorSampleRate", it) }
+            ?: params.putDouble("fatalErrorSampleRate", 1.0)
+        config.nonFatalErrorSampleRate?.let { params.putDouble("nonFatalErrorSampleRate", it) }
+            ?: params.putDouble("nonFatalErrorSampleRate", 0.05)
+        // TODO: Remove the comment once native SDK release
+        params.putBoolean("shouldNetworkCapture", true) // config.shouldNetworkCapture
+        params.putBoolean("shouldReportFatalErrors", true) // config.shouldReportFatalErrors
+        params.putBoolean("shouldReportNonFatalErrors", true) // config.shouldReportNonFatalErrors
+
+        sendEvent(SDK_CONFIGURATION_CHANGE, params)
+    }
+
+    private fun sendEvent(eventName: String, params: WritableMap) {
+        if (!reactApplicationContext.hasActiveReactInstance()) return
+        reactApplicationContext
+            .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+            .emit(eventName, params)
+    }
 }
